@@ -2,18 +2,31 @@
 <mat-card>
   <mat-card-content>
     <form class="ix-form-container" [formGroup]="form" (submit)="onSubmit()">
-      <tn-banner
-        type="info"
-        [heading]="helptext.introHeading | translate"
-        [message]="helptext.introMessage | translate"
-      >
-        <a target="_blank" rel="noopener noreferrer" tnBannerAction [href]="storjAccountUrl">
-          {{ helptext.createStorjAccountLink | translate }}
-        </a>
-        <a target="_blank" rel="noopener noreferrer" tnBannerAction [href]="documentationUrl">
-          {{ helptext.viewDocumentationLink | translate }}
-        </a>
-      </tn-banner>
+      @if (isStorjProvider()) {
+        <tn-banner
+          type="info"
+          [heading]="helptext.introHeading | translate"
+          [message]="helptext.introMessage | translate"
+        >
+          <a target="_blank" rel="noopener noreferrer" tnBannerAction [href]="storjAccountUrl">
+            {{ helptext.createStorjAccountLink | translate }}
+          </a>
+          <a target="_blank" rel="noopener noreferrer" tnBannerAction [href]="documentationUrl">
+            {{ helptext.viewDocumentationLink | translate }}
+          </a>
+        </tn-banner>
+      }
+      @if (isS3Provider()) {
+        <tn-banner
+          type="info"
+          [heading]="helptext.s3IntroHeading | translate"
+          [message]="helptext.s3IntroMessage | translate"
+        >
+          <a target="_blank" rel="noopener noreferrer" tnBannerAction [href]="documentationUrl">
+            {{ helptext.viewDocumentationLink | translate }}
+          </a>
+        </tn-banner>
+      }
 
       <div class="fieldsets">
         <ix-fieldset
@@ -43,47 +56,87 @@
           class="fieldset"
           [title]="helptext.remote | translate"
         >
+          <ix-select
+            formControlName="provider_type"
+            [label]="helptext.providerType | translate"
+            [tooltip]="helptext.providerTypeTooltip | translate"
+            [options]="providerOptions$"
+            [required]="true"
+          ></ix-select>
+
           <ix-cloud-credentials-select
             formControlName="credentials"
             [label]="helptext.credentials | translate"
             [tooltip]="helptext.credentialsTooltip | translate"
-            [filterByProviders]="[CloudSyncProviderName.Storj]"
+            [filterByProviders]="credentialProviders()"
             [required]="true"
           ></ix-cloud-credentials-select>
-          @if (form.controls.bucket.enabled) {
-            <ix-select
-              formControlName="bucket"
-              [label]="helptext.bucket | translate"
-              [options]="bucketOptions$"
-              [required]="true"
-            ></ix-select>
-          }
-          @if (form.controls.bucket_input.enabled) {
-            <ix-input
-              formControlName="bucket_input"
-              [label]="helptext.newBucket | translate"
-              [tooltip]="helptext.newBucketTooltip | translate"
-              [required]="true"
-            ></ix-input>
-          }
-          @if (form.controls.folder.enabled) {
-            @if (isNewBucketOptionSelected) {
+
+          @if (isStorjProvider()) {
+            @if (form.controls.bucket.enabled) {
+              <ix-select
+                formControlName="bucket"
+                [label]="helptext.bucket | translate"
+                [options]="bucketOptions$"
+                [required]="true"
+              ></ix-select>
+            }
+            @if (form.controls.bucket_input.enabled) {
               <ix-input
-                formControlName="folder"
-                [label]="helptext.folder | translate"
-                [tooltip]="helptext.folderTooltip | translate"
+                formControlName="bucket_input"
+                [label]="helptext.newBucket | translate"
+                [tooltip]="helptext.newBucketTooltip | translate"
                 [required]="true"
               ></ix-input>
-            } @else {
-              <ix-explorer
-                formControlName="folder"
-                [rootNodes]="slashRootNode"
-                [label]="helptext.folder | translate"
-                [tooltip]="helptext.folderTooltip | translate"
-                [nodeProvider]="bucketNodeProvider"
-                [required]="true"
-              ></ix-explorer>
             }
+            @if (form.controls.folder.enabled) {
+              @if (isNewBucketOptionSelected) {
+                <ix-input
+                  formControlName="folder"
+                  [label]="helptext.folder | translate"
+                  [tooltip]="helptext.folderTooltip | translate"
+                  [required]="true"
+                ></ix-input>
+              } @else {
+                <ix-explorer
+                  formControlName="folder"
+                  [rootNodes]="slashRootNode"
+                  [label]="helptext.folder | translate"
+                  [tooltip]="helptext.folderTooltip | translate"
+                  [nodeProvider]="bucketNodeProvider"
+                  [required]="true"
+                ></ix-explorer>
+              }
+            }
+          }
+
+          @if (isS3Provider()) {
+            <ix-input
+              formControlName="s3_bucket"
+              [label]="helptext.bucket | translate"
+              [tooltip]="helptext.bucketTooltip | translate"
+              [required]="true"
+            ></ix-input>
+            <ix-input
+              formControlName="s3_prefix"
+              [label]="helptext.s3BucketPrefix | translate"
+              [tooltip]="helptext.s3BucketPrefixTooltip | translate"
+            ></ix-input>
+            <ix-input
+              formControlName="s3_endpoint"
+              [label]="helptext.s3Endpoint | translate"
+              [tooltip]="helptext.s3EndpointTooltip | translate"
+            ></ix-input>
+            <ix-input
+              formControlName="s3_region"
+              [label]="helptext.s3Region | translate"
+              [tooltip]="helptext.s3RegionTooltip | translate"
+            ></ix-input>
+            <ix-checkbox
+              formControlName="s3_use_path_style"
+              [label]="helptext.s3UsePathStyle | translate"
+              [tooltip]="helptext.s3UsePathStyleTooltip | translate"
+            ></ix-checkbox>
           }
         </ix-fieldset>
         <ix-fieldset

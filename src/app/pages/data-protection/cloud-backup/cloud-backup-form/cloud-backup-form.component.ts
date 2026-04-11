@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, signal, inject } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, signal, inject } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { Validators, ReactiveFormsModule } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
 import { MatCard, MatCardContent } from '@angular/material/card';
@@ -7,7 +7,7 @@ import { FormBuilder, FormControl } from '@ngneat/reactive-forms';
 import { TranslateService, TranslateModule } from '@ngx-translate/core';
 import { TnBannerComponent, TnBannerActionDirective } from '@truenas/ui-components';
 import {
-  debounceTime, distinctUntilChanged, filter, map, of,
+  debounceTime, distinctUntilChanged, filter, map, of, startWith,
 } from 'rxjs';
 import { slashRootNode } from 'app/constants/basic-root-nodes.constant';
 import { RequiresRolesDirective } from 'app/directives/requires-roles/requires-roles.directive';
@@ -15,6 +15,7 @@ import { CloudSyncProviderName } from 'app/enums/cloudsync-provider.enum';
 import { CloudsyncTransferSetting, cloudsyncTransferSettingLabels } from 'app/enums/cloudsync-transfer-setting.enum';
 import { ExplorerNodeType } from 'app/enums/explorer-type.enum';
 import { Role } from 'app/enums/role.enum';
+import { TrueCloudProviderType, trueCloudProviderTypeLabels } from 'app/enums/truecloud-provider-type.enum';
 import { mapToOptions } from 'app/helpers/options.helper';
 import { helptextCloudBackup } from 'app/helptext/data-protection/cloud-backup/cloud-backup';
 import { CloudBackup, CloudBackupUpdate } from 'app/interfaces/cloud-backup.interface';
@@ -107,7 +108,13 @@ export class CloudBackupFormComponent implements OnInit {
     disabled: false,
   };
 
+  protected readonly providerOptions$ = of(mapToOptions(trueCloudProviderTypeLabels, this.translate));
+
+  protected readonly storjCredentialProviders = [CloudSyncProviderName.Storj];
+  protected readonly s3CredentialProviders = [CloudSyncProviderName.AmazonS3, CloudSyncProviderName.BackblazeB2];
+
   protected form = this.fb.group({
+    provider_type: [TrueCloudProviderType.Storj as TrueCloudProviderType, [Validators.required]],
     path: ['', [Validators.required]],
     cache_path: [null as string | null],
     credentials: new FormControl(null as number | null, [Validators.required]),
@@ -128,10 +135,39 @@ export class CloudBackupFormComponent implements OnInit {
     folder: ['', [Validators.required]],
     bucket: ['', [Validators.required]],
     bucket_input: ['', [Validators.required]],
+
+    // S3-specific fields
+    s3_bucket: ['', [Validators.required]],
+    s3_prefix: [''],
+    s3_endpoint: [''],
+    s3_region: [''],
+    s3_use_path_style: [false],
   });
+
+  // Reactive signal tracking the current provider type – used in the template
+  // (which uses OnPush) to ensure conditional blocks re-evaluate on change.
+  private readonly providerTypeSignal = toSignal(
+    this.form.controls.provider_type.valueChanges.pipe(
+      startWith(this.form.controls.provider_type.value),
+    ),
+    { requireSync: true },
+  );
+
+  protected readonly isStorjProvider = computed(
+    () => this.providerTypeSignal() === TrueCloudProviderType.Storj,
+  );
+
+  protected readonly isS3Provider = computed(
+    () => this.providerTypeSignal() === TrueCloudProviderType.S3Compatible,
+  );
+
+  protected readonly credentialProviders = computed(
+    () => (this.isS3Provider() ? this.s3CredentialProviders : this.storjCredentialProviders),
+  );
 
   protected isLoading = signal(false);
   editingTask: CloudBackup | undefined;
+  private isSettingUpEdit = false;
 
   bucketOptions$ = of<SelectOption[]>([]);
   transferSettings$ = this.api.call('cloud_backup.transfer_setting_choices').pipe(
@@ -148,6 +184,7 @@ export class CloudBackupFormComponent implements OnInit {
   readonly newOption = newOption;
   protected readonly requiredRoles = [Role.CloudBackupWrite];
   protected readonly CloudSyncProviderName = CloudSyncProviderName;
+  protected readonly TrueCloudProviderType = TrueCloudProviderType;
 
   readonly helptext = helptextCloudBackup;
   readonly storjAccountUrl = 'https://www.storj.io/get-started';
@@ -167,6 +204,7 @@ export class CloudBackupFormComponent implements OnInit {
     this.setDirectoriesNodeProvider();
     this.setBucketNodeProvider();
 
+    this.listenForProviderTypeChanges();
     this.listenForCredentialsChanges();
     this.listenForBucketChanges();
     this.listenForBucketInputChanges();
@@ -176,6 +214,7 @@ export class CloudBackupFormComponent implements OnInit {
       this.form.controls.absolute_paths.disable();
     } else {
       this.listenForTakeSnapshotChanges();
+      this.applyProviderDefaults(TrueCloudProviderType.Storj);
     }
   }
 
@@ -248,16 +287,48 @@ export class CloudBackupFormComponent implements OnInit {
   }
 
   setTaskForEdit(editingTask: CloudBackup): void {
+    const providerType = editingTask.provider_type || TrueCloudProviderType.Storj;
+
+    // Emit the provider type change so the providerTypeSignal updates and the
+    // listener calls applyProviderDefaults. The isSettingUpEdit flag prevents the
+    // listener from resetting the credentials value.
+    this.isSettingUpEdit = true;
+    this.form.controls.provider_type.setValue(providerType);
+    this.isSettingUpEdit = false;
+
     this.form.patchValue({
-      ...editingTask,
-      schedule: scheduleToCrontab(editingTask.schedule) as CronPresetValue,
       path: editingTask.path,
       cache_path: editingTask.cache_path,
       credentials: editingTask.credentials.id,
-      folder: editingTask.attributes.folder as string,
-      bucket: editingTask.attributes.bucket === newOption ? '' : editingTask.attributes.bucket as string || '',
+      schedule: scheduleToCrontab(editingTask.schedule) as CronPresetValue,
+      exclude: editingTask.exclude,
+      pre_script: editingTask.pre_script,
+      post_script: editingTask.post_script,
+      description: editingTask.description,
+      snapshot: editingTask.snapshot,
+      absolute_paths: editingTask.absolute_paths,
+      transfer_setting: editingTask.transfer_setting,
+      args: editingTask.args,
+      enabled: editingTask.enabled,
+      password: editingTask.password,
+      keep_last: editingTask.keep_last ?? null,
       rate_limit: editingTask.rate_limit,
     });
+
+    if (providerType === TrueCloudProviderType.S3Compatible) {
+      this.form.patchValue({
+        s3_bucket: (editingTask.attributes.bucket as string) || '',
+        s3_prefix: (editingTask.attributes.folder as string) || '',
+        s3_endpoint: (editingTask.attributes.endpoint as string) || '',
+        s3_region: (editingTask.attributes.region as string) || '',
+        s3_use_path_style: (editingTask.attributes.use_path_style as boolean) || false,
+      });
+    } else {
+      this.form.patchValue({
+        folder: editingTask.attributes.folder as string,
+        bucket: editingTask.attributes.bucket === newOption ? '' : editingTask.attributes.bucket as string || '',
+      });
+    }
   }
 
   onSubmit(): void {
@@ -287,6 +358,40 @@ export class CloudBackupFormComponent implements OnInit {
     });
   }
 
+  private listenForProviderTypeChanges(): void {
+    this.form.controls.provider_type.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((providerType) => {
+        // During edit setup, skip resetting credentials/defaults – setTaskForEdit manages state.
+        if (this.isSettingUpEdit) {
+          return;
+        }
+        this.form.controls.credentials.patchValue(null);
+        this.applyProviderDefaults(providerType as TrueCloudProviderType);
+      });
+  }
+
+  private applyProviderDefaults(providerType: TrueCloudProviderType): void {
+    if (providerType === TrueCloudProviderType.S3Compatible) {
+      this.form.controls.s3_bucket.enable();
+      this.form.controls.s3_bucket.addValidators(Validators.required);
+      this.form.controls.folder.disable();
+      this.form.controls.folder.clearValidators();
+      this.form.controls.bucket.disable();
+      this.form.controls.bucket_input.disable();
+    } else {
+      this.form.controls.s3_bucket.disable();
+      this.form.controls.s3_bucket.clearValidators();
+      this.form.controls.folder.disable();
+      this.form.controls.folder.addValidators(Validators.required);
+      this.form.controls.bucket.disable();
+      this.form.controls.bucket_input.disable();
+    }
+    this.form.controls.s3_bucket.updateValueAndValidity();
+    this.form.controls.folder.updateValueAndValidity();
+    this.form.controls.bucket.updateValueAndValidity();
+  }
+
   private listenForCredentialsChanges(): void {
     this.form.controls.credentials.valueChanges
       .pipe(
@@ -300,11 +405,11 @@ export class CloudBackupFormComponent implements OnInit {
 
         this.form.controls.bucket_input.disable();
 
-        if (credentialId) {
+        if (credentialId && this.isStorjProvider()) {
           this.form.controls.folder.enable();
           this.form.controls.bucket.enable();
           this.loadBucketOptions(credentialId);
-        } else {
+        } else if (!credentialId && this.isStorjProvider()) {
           this.form.controls.folder.disable();
           this.form.controls.bucket.disable();
         }
@@ -351,16 +456,28 @@ export class CloudBackupFormComponent implements OnInit {
   }
 
   private prepareData(formValue: FormValue): CloudBackupUpdate {
-    const attributes: CloudBackupUpdate['attributes'] = {
-      folder: formValue.folder,
-      bucket: this.form.value.bucket_input && this.isNewBucketOptionSelected
-        ? this.form.value.bucket_input
-        : formValue.bucket,
-    };
+    let attributes: CloudBackupUpdate['attributes'];
+
+    if (formValue.provider_type === TrueCloudProviderType.S3Compatible) {
+      attributes = {
+        bucket: formValue.s3_bucket || '',
+        folder: formValue.s3_prefix || '',
+        ...(formValue.s3_endpoint ? { endpoint: formValue.s3_endpoint } : {}),
+        ...(formValue.s3_region ? { region: formValue.s3_region } : {}),
+        ...(formValue.s3_use_path_style ? { use_path_style: true } : {}),
+      };
+    } else {
+      attributes = {
+        folder: formValue.folder,
+        bucket: this.form.value.bucket_input && this.isNewBucketOptionSelected
+          ? this.form.value.bucket_input
+          : formValue.bucket,
+      };
+    }
 
     const {
       // eslint-disable-next-line @typescript-eslint/naming-convention
-      folder, bucket, bucket_input, ...restOfValues
+      folder, bucket, bucket_input, s3_bucket, s3_prefix, s3_endpoint, s3_region, s3_use_path_style, ...restOfValues
     } = formValue;
 
     const value: CloudBackupUpdate = {

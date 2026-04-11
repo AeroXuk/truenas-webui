@@ -2,8 +2,12 @@ import { ComponentType } from '@angular/cdk/portal';
 import {
   Component, forwardRef, inject, ChangeDetectionStrategy, input,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { toObservable } from '@angular/core/rxjs-interop';
 import { NG_VALUE_ACCESSOR } from '@angular/forms';
-import { Observable, map } from 'rxjs';
+import {
+  Observable, map, skip,
+} from 'rxjs';
 import { CloudSyncProviderName, cloudSyncProviderNameMap } from 'app/enums/cloudsync-provider.enum';
 import { CloudSyncCredential } from 'app/interfaces/cloudsync-credential.interface';
 import { Option } from 'app/interfaces/option.interface';
@@ -33,6 +37,17 @@ export class CloudCredentialsSelectComponent extends IxSelectWithNewOption<Cloud
   readonly filterByProviders = input<CloudSyncProviderName[]>();
 
   private cloudCredentialService = inject(CloudCredentialService);
+
+  constructor() {
+    super();
+    // Re-fetch options whenever filterByProviders changes (e.g. provider type is switched by the user)
+    toObservable(this.filterByProviders).pipe(
+      skip(1), // skip initial emission – base class ngOnInit already handles the first fetch
+      takeUntilDestroyed(),
+    ).subscribe(() => {
+      this.refreshOptionsList();
+    });
+  }
 
   fetchOptions(): Observable<Option[]> {
     return this.cloudCredentialService.getCloudSyncCredentials().pipe(

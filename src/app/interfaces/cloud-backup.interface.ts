@@ -1,5 +1,6 @@
 import { marker as T } from '@biesbjerg/ngx-translate-extract-marker';
 import { CloudsyncTransferSetting } from 'app/enums/cloudsync-transfer-setting.enum';
+import { TrueCloudProviderType } from 'app/enums/truecloud-provider-type.enum';
 import { ApiTimestamp } from 'app/interfaces/api-date.interface';
 import { CloudSyncCredential } from 'app/interfaces/cloudsync-credential.interface';
 import { Job } from 'app/interfaces/job.interface';
@@ -27,6 +28,7 @@ export interface CloudBackup {
   cache_path: string | null;
   keep_last?: number;
   rate_limit: number | null;
+  provider_type?: TrueCloudProviderType;
 }
 
 export interface CloudBackupUpdate extends Omit<CloudBackup, 'id' | 'job' | 'locked' | 'credentials'> {
