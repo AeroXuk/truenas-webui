@@ -10,6 +10,7 @@ import { mockCall, mockApi } from 'app/core/testing/utils/mock-api.utils';
 import { mockAuth } from 'app/core/testing/utils/mock-auth.utils';
 import { CloudSyncProviderName } from 'app/enums/cloudsync-provider.enum';
 import { CloudsyncTransferSetting } from 'app/enums/cloudsync-transfer-setting.enum';
+import { TrueCloudProviderType } from 'app/enums/truecloud-provider-type.enum';
 import { CloudBackup } from 'app/interfaces/cloud-backup.interface';
 import { DialogService } from 'app/modules/dialog/dialog.service';
 import {
@@ -47,6 +48,16 @@ describe('CloudBackupFormComponent', () => {
     },
   };
 
+  const s3Creds = {
+    id: 3,
+    name: 'My B2 Creds',
+    provider: {
+      type: CloudSyncProviderName.AmazonS3,
+      access_key_id: 'test-key',
+      secret_access_key: 'test-secret',
+    },
+  };
+
   const existingTask = {
     id: 1,
     description: 'sdf',
@@ -80,9 +91,47 @@ describe('CloudBackupFormComponent', () => {
     locked: false,
   } as CloudBackup;
 
+  const existingS3Task = {
+    id: 2,
+    description: 's3-task',
+    path: '/mnt/my pool',
+    cache_path: null,
+    attributes: {
+      bucket: 'my-bucket',
+      folder: 'backups/srv',
+      endpoint: 'https://s3.us-west-004.backblazeb2.com',
+      region: 'us-west-004',
+      use_path_style: false,
+    },
+    pre_script: '',
+    post_script: '',
+    snapshot: false,
+    absolute_paths: false,
+    include: [],
+    exclude: [],
+    transfer_setting: CloudsyncTransferSetting.Default,
+    args: '',
+    enabled: true,
+    job: null,
+    password: 'pass123',
+    keep_last: 3,
+    rate_limit: null,
+    credentials: s3Creds,
+    provider_type: TrueCloudProviderType.S3Compatible,
+    schedule: {
+      minute: '0',
+      hour: '0',
+      dom: '*',
+      month: '*',
+      dow: '*',
+    },
+    locked: false,
+  } as CloudBackup;
+
   let loader: HarnessLoader;
   let spectator: Spectator<CloudBackupFormComponent>;
   const getData = jest.fn(() => existingTask);
+  const getS3Data = jest.fn(() => existingS3Task);
   const slideInRef: SlideInRef<CloudBackup | undefined, unknown> = {
     close: jest.fn(),
     requireConfirmationWhen: jest.fn(),
@@ -113,7 +162,7 @@ describe('CloudBackupFormComponent', () => {
         open: jest.fn(() => SlideInResult.empty()),
       }),
       mockProvider(CloudCredentialService, {
-        getCloudSyncCredentials: jest.fn(() => of([googlePhotosCreds, storjCreds])),
+        getCloudSyncCredentials: jest.fn(() => of([googlePhotosCreds, storjCreds, s3Creds])),
         getProviders: jest.fn(() => of([storjProvider, googlePhotosProvider])),
         getBuckets: jest.fn(() => of([{ Name: 'bucket1', Path: 'path_to_bucket1', Enabled: true }])),
       }),
@@ -194,6 +243,7 @@ describe('CloudBackupFormComponent', () => {
         path: '/mnt/my pool 2',
         post_script: '',
         pre_script: '',
+        provider_type: TrueCloudProviderType.Storj,
         schedule: {
           dom: '*',
           dow: '*',
@@ -245,6 +295,7 @@ describe('CloudBackupFormComponent', () => {
         path: '/mnt/my pool 2',
         post_script: '',
         pre_script: '',
+        provider_type: TrueCloudProviderType.Storj,
         schedule: {
           dom: '*',
           dow: '*',
@@ -257,6 +308,91 @@ describe('CloudBackupFormComponent', () => {
         transfer_setting: CloudsyncTransferSetting.FastStorage,
       }]);
       expect(slideInRef.close).toHaveBeenCalledWith({ response: existingTask });
+    });
+
+    it('shows S3-specific fields when S3-Compatible provider is selected', async () => {
+      const form = await loader.getHarness(IxFormHarness);
+
+      await form.fillForm({ Provider: 'S3-Compatible (AWS, Backblaze B2, MinIO, etc.)' });
+
+      const controlLabels = Object.keys(await form.getValues());
+      expect(controlLabels).toContain('Bucket');
+      expect(controlLabels).toContain('Prefix');
+      expect(controlLabels).toContain('Endpoint URL');
+      expect(controlLabels).toContain('Region');
+      expect(controlLabels).toContain('Use Path-Style Endpoint');
+      expect(controlLabels).not.toContain('Folder');
+    });
+
+    it('submits S3 task with correct payload', async () => {
+      const form = await loader.getHarness(IxFormHarness);
+
+      await form.fillForm({
+        Provider: 'S3-Compatible (AWS, Backblaze B2, MinIO, etc.)',
+        Credentials: 'My B2 Creds (Amazon S3)',
+        Bucket: 'my-b2-bucket',
+        Prefix: 'backups/',
+        'Endpoint URL': 'https://s3.us-west-004.backblazeb2.com',
+        Region: 'us-west-004',
+        'Use Path-Style Endpoint': false,
+        'Source Path': '/mnt/tank',
+        Name: 'B2 Backup Task',
+        Password: 'secret',
+        'Keep Last': 7,
+      });
+
+      const saveButton = await loader.getHarness(MatButtonHarness.with({ text: 'Save' }));
+      await saveButton.click();
+
+      expect(spectator.inject(ApiService).call).toHaveBeenLastCalledWith('cloud_backup.create', [{
+        args: '',
+        attributes: {
+          bucket: 'my-b2-bucket',
+          folder: 'backups/',
+          endpoint: 'https://s3.us-west-004.backblazeb2.com',
+          region: 'us-west-004',
+        },
+        credentials: 3,
+        cache_path: null,
+        description: 'B2 Backup Task',
+        enabled: true,
+        exclude: [],
+        include: [],
+        keep_last: 7,
+        rate_limit: null,
+        password: 'secret',
+        path: '/mnt/tank',
+        post_script: '',
+        pre_script: '',
+        provider_type: TrueCloudProviderType.S3Compatible,
+        schedule: {
+          dom: '*',
+          dow: '*',
+          hour: '0',
+          minute: '0',
+          month: '*',
+        },
+        snapshot: false,
+        absolute_paths: false,
+        transfer_setting: CloudsyncTransferSetting.Default,
+      }]);
+    });
+
+    it('filters credentials by provider type', async () => {
+      const form = await loader.getHarness(IxFormHarness);
+
+      // Storj provider: only Storj credentials
+      const storjCredControl = await form.getControl('Credentials');
+      const storjOptions = await storjCredControl.getOptionLabels();
+      expect(storjOptions).toContain('Storj (Storj)');
+      expect(storjOptions).not.toContain('My B2 Creds (Amazon S3)');
+
+      // Switch to S3: only S3-compatible credentials
+      await form.fillForm({ Provider: 'S3-Compatible (AWS, Backblaze B2, MinIO, etc.)' });
+      const s3CredControl = await form.getControl('Credentials');
+      const s3Options = await s3CredControl.getOptionLabels();
+      expect(s3Options).toContain('My B2 Creds (Amazon S3)');
+      expect(s3Options).not.toContain('Storj (Storj)');
     });
   });
 
@@ -288,6 +424,7 @@ describe('CloudBackupFormComponent', () => {
         Password: '1234',
         'Post-script': '',
         'Pre-script': '',
+        Provider: 'Storj',
         Schedule: 'Weekly On Sundays at 00:00 (12:00 AM)',
         'Source Path': '/mnt/my pool',
         'Use Snapshot': false,
@@ -331,6 +468,7 @@ describe('CloudBackupFormComponent', () => {
         path: '/mnt/path1',
         post_script: '',
         pre_script: '',
+        provider_type: TrueCloudProviderType.Storj,
         schedule: {
           dom: '*',
           dow: 'sun',
@@ -342,6 +480,42 @@ describe('CloudBackupFormComponent', () => {
         transfer_setting: CloudsyncTransferSetting.Performance,
       }]);
       expect(slideInRef.close).toHaveBeenCalledWith({ response: existingTask });
+    });
+  });
+
+  describe('edits an existing S3-compatible cloud backup', () => {
+    beforeEach(() => {
+      spectator = createComponent({
+        providers: [
+          mockProvider(SlideInRef, {
+            ...slideInRef,
+            getData: getS3Data,
+          }),
+          mockApi([
+            mockCall('cloud_backup.create', existingTask),
+            mockCall('cloud_backup.update', existingTask),
+            mockCall('cloudsync.create_bucket'),
+            mockCall('cloud_backup.transfer_setting_choices', [
+              CloudsyncTransferSetting.Default,
+              CloudsyncTransferSetting.Performance,
+              CloudsyncTransferSetting.FastStorage,
+            ]),
+          ]),
+        ],
+      });
+      loader = TestbedHarnessEnvironment.loader(spectator.fixture);
+    });
+
+    it('shows S3 values when editing an S3 task', async () => {
+      const form = await loader.getHarness(IxFormHarness);
+      const values = await form.getValues();
+
+      expect(values['Provider']).toBe('S3-Compatible (AWS, Backblaze B2, MinIO, etc.)');
+      expect(values['Bucket']).toBe('my-bucket');
+      expect(values['Prefix']).toBe('backups/srv');
+      expect(values['Endpoint URL']).toBe('https://s3.us-west-004.backblazeb2.com');
+      expect(values['Region']).toBe('us-west-004');
+      expect(values['Use Path-Style Endpoint']).toBe(false);
     });
   });
 });

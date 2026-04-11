@@ -20,7 +20,7 @@ export abstract class IxSelectWithNewOption<R = unknown> implements OnInit, Afte
 
   readonly ixSelect = viewChild.required(IxSelectComponent);
 
-  private options = new BehaviorSubject<Option[]>([]);
+  protected options = new BehaviorSubject<Option[]>([]);
 
   private slideIn = inject(SlideIn);
   private translateService = inject(TranslateService);
@@ -40,6 +40,15 @@ export abstract class IxSelectWithNewOption<R = unknown> implements OnInit, Afte
   abstract fetchOptions(): Observable<Option[]>;
   getFormInputData(): Record<string, unknown> | undefined {
     return undefined;
+  }
+
+  protected refreshOptionsList(): void {
+    this.fetchOptions().pipe(
+      take(1),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe((options) => {
+      this.options.next(this.prependAddNew(options));
+    });
   }
 
   ngAfterViewInit(): void {
@@ -81,7 +90,7 @@ export abstract class IxSelectWithNewOption<R = unknown> implements OnInit, Afte
     ).subscribe();
   }
 
-  private prependAddNew(options: Option[]): Option[] {
+  protected prependAddNew(options: Option[]): Option[] {
     return [
       { label: this.translateService.instant('Add New'), value: addNewIxSelectValue } as Option,
       ...options,

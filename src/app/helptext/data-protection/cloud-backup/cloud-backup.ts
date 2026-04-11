@@ -6,6 +6,12 @@ export const helptextCloudBackup = {
   createStorjAccountLink: T('Create a Storj account'),
   viewDocumentationLink: T('View documentation'),
 
+  s3IntroHeading: T('Getting Started with S3-Compatible TrueCloud Backup'),
+  s3IntroMessage: T('TrueCloud Backup can back up data to any S3-compatible object storage, including AWS S3, Backblaze B2 (S3-compatible endpoint), and MinIO. Select an existing S3-compatible cloud credential and configure the target bucket below. For Backblaze B2, use your S3-compatible endpoint (e.g. s3.us-west-004.backblazeb2.com).'),
+
+  providerType: T('Provider'),
+  providerTypeTooltip: T('Select the backup destination provider. Choose Storj for the TrueNAS-integrated Storj offering, or S3-Compatible for AWS S3, Backblaze B2 (S3 endpoint), MinIO, and other S3-compatible services.'),
+
   local: T('Local'),
   remote: T('Remote'),
   advancedOptions: T('Advanced Options'),
@@ -24,6 +30,7 @@ export const helptextCloudBackup = {
   credentialsTooltip: T('Select the cloud storage provider credentials from the list of available Cloud Credentials.'),
 
   bucket: T('Bucket'),
+  bucketTooltip: T('Enter the name of the S3-compatible bucket to back up to. The bucket must already exist.'),
 
   enabled: T('Enabled'),
 
@@ -32,6 +39,18 @@ export const helptextCloudBackup = {
 
   folder: T('Folder'),
   folderTooltip: T('Select the folder to store the backup data.'),
+
+  s3BucketPrefix: T('Prefix'),
+  s3BucketPrefixTooltip: T('Optional path prefix within the bucket (e.g. backups/myserver). Leave empty to use the bucket root.'),
+
+  s3Endpoint: T('Endpoint URL'),
+  s3EndpointTooltip: T('Optional custom S3 endpoint URL. Required for non-AWS providers such as Backblaze B2 (e.g. https://s3.us-west-004.backblazeb2.com) or MinIO.'),
+
+  s3Region: T('Region'),
+  s3RegionTooltip: T('Optional S3 region override (e.g. us-east-1). Leave empty to use the default region for the endpoint.'),
+
+  s3UsePathStyle: T('Use Path-Style Endpoint'),
+  s3UsePathStyleTooltip: T('Enable path-style S3 access (bucket name is part of the URL path rather than the hostname). Required for some S3-compatible providers such as MinIO.'),
 
   name: T('Name'),
 
